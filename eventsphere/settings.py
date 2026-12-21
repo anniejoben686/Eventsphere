@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -98,7 +99,77 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "invitation_validation": os.getenv(
+            "INVITATION_VALIDATION_RATE",
+            "10/hour",
+        ),
+        "invitation_acceptance": os.getenv(
+            "INVITATION_ACCEPTANCE_RATE",
+            "5/hour",
+        ),
+    },
 }
+
+EMAIL_BACKEND_ENV = os.getenv("EMAIL_BACKEND", "").strip()
+CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+SMTP_EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = EMAIL_BACKEND_ENV or CONSOLE_EMAIL_BACKEND
+EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT") or "587")
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() == "true"
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").lower() == "true"
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "webmaster@localhost")
+
+if not DEBUG:
+    if not EMAIL_BACKEND_ENV:
+        raise ImproperlyConfigured(
+            "Set EMAIL_BACKEND explicitly when DJANGO_DEBUG=False."
+        )
+    if EMAIL_BACKEND == CONSOLE_EMAIL_BACKEND:
+        raise ImproperlyConfigured(
+            "The console email backend is only allowed when DJANGO_DEBUG=True."
+        )
+    if not os.getenv("DEFAULT_FROM_EMAIL", "").strip():
+        raise ImproperlyConfigured(
+            "Set DEFAULT_FROM_EMAIL when DJANGO_DEBUG=False."
+        )
+    if EMAIL_BACKEND == SMTP_EMAIL_BACKEND:
+        required_smtp_settings = (
+            "EMAIL_HOST",
+            "EMAIL_PORT",
+            "EMAIL_HOST_USER",
+            "EMAIL_HOST_PASSWORD",
+        )
+        missing_smtp_settings = [
+            setting
+            for setting in required_smtp_settings
+            if not os.getenv(setting, "").strip()
+        ]
+        if missing_smtp_settings:
+            raise ImproperlyConfigured(
+                "Set the following SMTP settings when DJANGO_DEBUG=False: "
+                + ", ".join(missing_smtp_settings)
+                + "."
+            )
+        if EMAIL_USE_TLS == EMAIL_USE_SSL:
+            raise ImproperlyConfigured(
+                "Enable exactly one of EMAIL_USE_TLS or EMAIL_USE_SSL "
+                "for production SMTP."
+            )
+
+COORDINATOR_INVITE_EXPIRY_HOURS = int(
+    os.getenv("COORDINATOR_INVITE_EXPIRY_HOURS", "72")
+)
+COORDINATOR_INVITE_BASE_URL = os.getenv(
+    "COORDINATOR_INVITE_BASE_URL",
+    "http://127.0.0.1:8000",
+).rstrip("/")
 
 SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),

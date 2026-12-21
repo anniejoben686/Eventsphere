@@ -40,3 +40,23 @@ class IsActiveInstitutionMember(BasePermission):
             status=InstitutionMember.Status.ACTIVE,
             institution__status=Institution.Status.APPROVED,
         ).exists()
+
+
+class IsActiveCoordinatorMember(BasePermission):
+    message = "An active coordinator membership in an approved institution is required."
+
+    def has_permission(self, request, view):
+        user = request.user
+        if (
+            not user
+            or not user.is_authenticated
+            or not user.is_active
+        ):
+            return False
+
+        return InstitutionMember.objects.filter(
+            user=user,
+            role=InstitutionMember.Role.COORDINATOR,
+            status=InstitutionMember.Status.ACTIVE,
+            institution__status=Institution.Status.APPROVED,
+        ).exists()

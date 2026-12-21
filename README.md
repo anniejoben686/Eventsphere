@@ -291,9 +291,53 @@ No CORS package is enabled because Phase 1 has no browser frontend requiring
 cross-origin API access. Configure an explicit allowed-origin policy when the
 frontend is introduced.
 
+## Phase 3 coordinator invitations
+
+Coordinator permissions are institution-scoped. An accepted invitation creates
+an active `COORDINATOR` `InstitutionMember`; it does not change
+`User.account_type`. Existing student accounts keep their profile, password,
+and student account type.
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/institutions/me/coordinator-invitations/` | Active Institution Admin, approved institution | Invite a coordinator |
+| GET | `/api/v1/institutions/me/coordinator-invitations/` | Active Institution Admin, approved institution | List pending invitations |
+| PATCH | `/api/v1/institutions/me/coordinator-invitations/{id}/revoke/` | Active Institution Admin, approved institution | Revoke an invitation |
+| POST | `/api/v1/institutions/me/coordinator-invitations/{id}/resend/` | Active Institution Admin, approved institution | Replace an invitation and resend |
+| GET | `/api/v1/institutions/me/coordinators/` | Active Institution Admin, approved institution | List coordinators |
+| GET | `/api/v1/institutions/coordinator-invitations/validate/?token=...` | Public, rate limited | Validate an invitation |
+| POST | `/api/v1/institutions/coordinator-invitations/accept/` | Public, rate limited | Accept and create/activate a membership |
+| GET | `/api/v1/institutions/coordinator/dashboard/` | Active coordinator | View assigned institution |
+
+Invitation tokens are generated with `secrets.token_urlsafe()`, stored only as
+SHA-256 hashes, and expire after `COORDINATOR_INVITE_EXPIRY_HOURS`. Invitations
+are single-use and cannot be reused after acceptance or revocation.
+
+Existing accounts must sign in with the invited email to accept. Existing
+Institution Admin memberships and existing memberships in another institution
+cannot be overwritten or duplicated.
+
+Configure the following environment variables when needed:
+
+```text
+EMAIL_BACKEND
+EMAIL_HOST
+EMAIL_PORT
+EMAIL_HOST_USER
+EMAIL_HOST_PASSWORD
+EMAIL_USE_TLS
+EMAIL_USE_SSL
+DEFAULT_FROM_EMAIL
+COORDINATOR_INVITE_EXPIRY_HOURS
+COORDINATOR_INVITE_BASE_URL
+INVITATION_VALIDATION_RATE
+INVITATION_ACCEPTANCE_RATE
+```
+
+The default email backend is the Django console backend, so invitations are
+printed to the development server console when no SMTP backend is configured.
+
 ## Deferred to Phase 3 and later
 
-Coordinator invitations and acceptance, event management, student profiles,
-event registration and attendance, recommendations, and Telegram
-notifications. The `COORDINATOR` account type and membership role are reserved
-for the coordinator invitation workflow; no invitation endpoints exist yet.
+Event management, student profiles, event registration and attendance,
+recommendations, and Telegram notifications.

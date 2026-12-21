@@ -3,7 +3,11 @@ from django.db import transaction
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from .models import Institution, InstitutionMember
+from .models import (
+    CoordinatorInvitation,
+    Institution,
+    InstitutionMember,
+)
 
 User = get_user_model()
 
@@ -317,3 +321,137 @@ class InstitutionMemberSerializer(serializers.ModelSerializer):
         model = InstitutionMember
         fields = ("id", "user", "role", "status", "joined_at", "created_at")
         read_only_fields = fields
+
+
+class CoordinatorInviteSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class CoordinatorInvitationSerializer(serializers.ModelSerializer):
+    institution_name = serializers.CharField(
+        source="institution.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = CoordinatorInvitation
+        fields = (
+            "id",
+            "institution_name",
+            "email",
+            "status",
+            "created_at",
+            "expires_at",
+            "accepted_at",
+        )
+        read_only_fields = fields
+
+
+class CoordinatorInvitationValidateSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, trim_whitespace=True)
+
+
+class CoordinatorInvitationAcceptSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, trim_whitespace=True)
+    email = serializers.EmailField()
+    first_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+    )
+    last_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+    )
+    password = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
+    password_confirm = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
+    account_type = serializers.CharField(required=False, write_only=True)
+    role = serializers.CharField(required=False, write_only=True)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate(self, attrs):
+        forbidden_fields = ("account_type", "role")
+        supplied_fields = [
+            field for field in forbidden_fields if field in self.initial_data
+        ]
+        if supplied_fields:
+            raise serializers.ValidationError(
+                {
+                    field: "This field is assigned by the invitation workflow."
+                    for field in supplied_fields
+                }
+            )
+
+        request = self.context["request"]
+        existing_user = (
+            User.objects.filter(email__iexact=attrs["email"]).first()
+            if attrs["email"]
+            else None
+        )
+        if existing_user is not None:
+            if not request.user.is_authenticated:
+                raise serializers.ValidationError(
+                    {
+                        "email": (
+                            "Sign in with this existing account before accepting "
+                            "the invitation."
+                        )
+                    }
+                )
+            if request.user.pk != existing_user.pk:
+                raise serializers.ValidationError(
+                    {"email": "This invitation is not for the signed-in account."}
+                )
+            if "password" in attrs or "password_confirm" in attrs:
+                raise serializers.ValidationError(
+                    {
+                        "password": (
+                            "Existing account passwords cannot be changed."
+                        )
+                    }
+                )
+            if "first_name" in attrs or "last_name" in attrs:
+                raise serializers.ValidationError(
+                    {
+                        "first_name": (
+                            "Existing account profile information cannot be changed."
+                        )
+                    }
+                )
+        else:
+            missing = [
+                field
+                for field in ("first_name", "last_name", "password", "password_confirm")
+                if not attrs.get(field)
+            ]
+            if missing:
+                raise serializers.ValidationError(
+                    {field: "This field is required for a new account." for field in missing}
+                )
+            if attrs["password"] != attrs["password_confirm"]:
+                raise serializers.ValidationError(
+                    {"password_confirm": "The passwords do not match."}
+                )
+            candidate = User(
+                email=attrs["email"],
+                first_name=attrs["first_name"],
+                last_name=attrs["last_name"],
+            )
+            password_validation.validate_password(attrs["password"], candidate)
+        return attrs
